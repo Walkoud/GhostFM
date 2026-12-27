@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish Windows release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Run test suite
+        run: cargo test --release --locked
+
+      - name: Build release binaries
+        run: cargo build --release --locked
+
+      - name: Package Windows x64 archive
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $stage = "dist/GhostFM-$tag-windows-x64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item target/release/ghostfm.exe, target/release/ghostfm-cli.exe, README.md, LICENSE $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/GhostFM-$tag-windows-x64.zip" -Force
+          Get-Item "dist/GhostFM-$tag-windows-x64.zip" | Select-Object Name, Length
+          "ASSET_PATH=dist/GhostFM-$tag-windows-x64.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "GhostFM ${{ github.ref_name }}"
+          tag_name: ${{ github.ref_name }}
+          files: ${{ env.ASSET_PATH }}
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          body: |
+            **GhostFM ${{ github.ref_name }}** — lightweight Windows music controller for Valorant and CS2, written in Rust.
+
+            ### What's in the archive
+            `GhostFM-${{ github.ref_name }}-windows-x64.zip` contains:
+            - `ghostfm.exe` — graphical app (no console window)
+            - `ghostfm-cli.exe` — console companion (`--install-cs2`, `--self-test`, `--gsmtc-test`, `--hud-watch`)
+            - `README.md`, `LICENSE`
+
+            Windows 10/11 x64. No installer and no runtime needed: extract and run `ghostfm.exe`.
+
+            Built and tested (111 tests) on GitHub Actions `windows-latest` with stable Rust.
