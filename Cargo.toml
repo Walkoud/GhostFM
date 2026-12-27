@@ -1,6 +1,6 @@
 [package]
 name = "ghostfm"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "GhostFM - pauses your music at the start of a Valorant / CS2 round and brings it back when you die."
 license = "MIT"

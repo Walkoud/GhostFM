@@ -1,7 +1,8 @@
 //! Mises a jour automatiques via GitHub Releases.
 //!
-//! - `check_for_update()` interroge l'API GitHub (derniere release) et compare
-//!   le tag avec la version compilee dans l'executable.
+//! - `check_for_update()` interroge la page GitHub `releases/latest` (simple
+//!   redirection HTTP, sans API ni limite de requetes) et compare le tag avec
+//!   la version compilee dans l'executable.
 //! - `download_update()` telecharge l'asset `ghostfm.exe` de la release dans
 //!   un dossier temporaire.
 //! - `apply_update_and_restart()` lance ce nouvel executable avec
@@ -14,10 +15,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
-
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const LATEST_RELEASE_API: &str = "https://api.github.com/repos/Walkoud/GhostFM/releases/latest";
+const REPO_URL: &str = "https://github.com/Walkoud/GhostFM";
+const LATEST_RELEASE_URL: &str = "https://github.com/Walkoud/GhostFM/releases/latest";
 const RELEASE_EXE_ASSET: &str = "ghostfm.exe";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,20 +26,6 @@ pub struct UpdateInfo {
     pub version: String,
     pub exe_url: Option<String>,
     pub html_url: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct ReleaseDto {
-    tag_name: String,
-    html_url: String,
-    #[serde(default)]
-    assets: Vec<AssetDto>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct AssetDto {
-    name: String,
-    browser_download_url: String,
 }
 
 /// Transforme un tag (`v0.2.0`) en version nue (`0.2.0`).
@@ -78,31 +64,60 @@ fn http_client(timeout: Duration) -> Result<reqwest::blocking::Client, String> {
         .map_err(|error| error.to_string())
 }
 
-/// Interroge la derniere release GitHub. `Ok(None)` : GhostFM est a jour.
+/// Extrait le tag de release d'une URL de redirection GitHub
+/// (`https://github.com/Walkoud/GhostFM/releases/tag/v0.2.1`).
+fn tag_from_location(location: &str) -> Option<String> {
+    let marker = "/releases/tag/";
+    let after = location.split(marker).nth(1)?;
+    let tag = after.split(['?', '#', '/']).next().unwrap_or("").trim();
+    if tag.is_empty() {
+        None
+    } else {
+        Some(tag.to_string())
+    }
+}
+
+/// URL de telechargement direct de l'executable pour un tag donne
+/// (asset publie par le workflow Release).
+fn release_exe_url(tag: &str) -> String {
+    format!("{REPO_URL}/releases/download/{tag}/{RELEASE_EXE_ASSET}")
+}
+
+/// Verifie la derniere release GitHub via la redirection de `releases/latest`
+/// (aucune API, aucune limite de requetes). `Ok(None)` : GhostFM est a jour.
 pub fn check_for_update() -> Result<Option<UpdateInfo>, String> {
-    let client = http_client(Duration::from_secs(12))?;
-    let response = client
-        .get(LATEST_RELEASE_API)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .map_err(|error| error.to_string())?
-        .error_for_status()
+    let client = reqwest::blocking::Client::builder()
+        .user_agent(format!("GhostFM/{CURRENT_VERSION} (auto-update)"))
+        .timeout(Duration::from_secs(12))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
         .map_err(|error| error.to_string())?;
-    let release: ReleaseDto = response.json().map_err(|error| error.to_string())?;
-    let version = version_from_tag(&release.tag_name);
+    let response = client
+        .get(LATEST_RELEASE_URL)
+        .send()
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    if status.as_u16() == 404 {
+        return Ok(None);
+    }
+    if !status.is_redirection() {
+        return Err(format!("unexpected GitHub response (HTTP {status})"));
+    }
+    let location = response
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| "GitHub redirect has no Location header".to_string())?;
+    let tag = tag_from_location(location).ok_or_else(|| "can't read release tag".to_string())?;
+    let version = version_from_tag(&tag);
     if !is_newer(CURRENT_VERSION, &version) {
         return Ok(None);
     }
-    let exe_url = release
-        .assets
-        .iter()
-        .find(|asset| asset.name.eq_ignore_ascii_case(RELEASE_EXE_ASSET))
-        .map(|asset| asset.browser_download_url.clone());
     Ok(Some(UpdateInfo {
-        tag: release.tag_name,
+        exe_url: Some(release_exe_url(&tag)),
+        html_url: format!("{REPO_URL}/releases/tag/{tag}"),
+        tag,
         version,
-        exe_url,
-        html_url: release.html_url,
     }))
 }
 
@@ -229,6 +244,23 @@ mod tests {
         assert!(!is_newer("0.2.0", "0.2.0"));
         assert!(!is_newer("0.2.0", "0.1.9"));
         assert!(!is_newer("0.2.0", "v0.2.0"));
+    }
+
+    #[test]
+    fn release_tag_and_asset_url_are_built_from_github_redirect() {
+        assert_eq!(
+            tag_from_location("https://github.com/Walkoud/GhostFM/releases/tag/v0.2.1"),
+            Some("v0.2.1".to_string())
+        );
+        assert_eq!(
+            tag_from_location("https://github.com/Walkoud/GhostFM/releases/tag/v0.10.0?foo=bar"),
+            Some("v0.10.0".to_string())
+        );
+        assert_eq!(tag_from_location("https://github.com/Walkoud/GhostFM/releases"), None);
+        assert_eq!(
+            release_exe_url("v0.2.1"),
+            "https://github.com/Walkoud/GhostFM/releases/download/v0.2.1/ghostfm.exe"
+        );
     }
 
     #[test]

@@ -185,7 +185,7 @@ cargo build --release
 
 Release binaries: `target\release\ghostfm.exe` (GUI) and `target\release\ghostfm-cli.exe` (console).
 
-Covered by the 113 tests: engine (all scenarios), CS2 parser/detector, CS2 config detection and install (including legacy config cleanup), Valorant HUD -> events mapping, HUD state machine (20 real reference frames), GSMTC controller (readable names), capture/HDR tonemap, UI and log translations (including a source scan for missing keys), update version comparison.
+Covered by the 114 tests: engine (all scenarios), CS2 parser/detector, CS2 config detection and install (including legacy config cleanup), Valorant HUD -> events mapping, HUD state machine (20 real reference frames), GSMTC controller (readable names), capture/HDR tonemap, UI and log translations (including a source scan for missing keys), update version comparison and GitHub release redirect parsing.
 
 ### Releases (GitHub Actions)
 
