@@ -82,6 +82,7 @@ Grab the latest files from the [Releases page](https://github.com/Walkoud/GhostF
 | `GhostFM-vX.Y.Z-windows-x64-setup.exe` | **Windows installer** (recommended): Start Menu shortcut, uninstaller, per-user install in `%LOCALAPPDATA%\Programs\GhostFM`, no admin rights needed. |
 | `GhostFM-vX.Y.Z-windows-x64-portable.zip` | **Portable version**: extract anywhere and run `ghostfm.exe`, nothing is written outside `%APPDATA%\GhostFM`. |
 | `ghostfm.exe` / `ghostfm-cli.exe` | Raw executables, used by auto-update (and for manual replacement). |
+| `SHA256SUMS.txt` | SHA-256 checksums of every release file (used by Rustyard and other package managers to verify downloads). |
 
 1. Run the installer (or extract the portable zip and run `ghostfm.exe`).
 2. Play some music in Spotify, a browser, etc.
@@ -196,6 +197,7 @@ Releases are fully automated by the **Release** workflow (`.github/workflows/rel
 - `GhostFM-<tag>-windows-x64-setup.exe` (installer)
 - `GhostFM-<tag>-windows-x64-portable.zip` (portable)
 - `ghostfm.exe` and `ghostfm-cli.exe` (raw binaries, used by auto-update)
+- `SHA256SUMS.txt` (SHA-256 of every file above)
 
 ```
 git tag -a v0.2.0 -m "GhostFM v0.2.0"
