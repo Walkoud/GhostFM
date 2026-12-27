@@ -66,6 +66,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
           Get-Item "dist/GhostFM-${{ github.ref_name }}-windows-x64-setup.exe" | Select-Object Name, Length
 
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = @(
+            "dist/GhostFM-$tag-windows-x64-setup.exe",
+            "dist/GhostFM-$tag-windows-x64-portable.zip",
+            "target/release/ghostfm.exe",
+            "target/release/ghostfm-cli.exe"
+          )
+          $lines = foreach ($f in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path $f -Leaf)"
+          }
+          [System.IO.File]::WriteAllLines("dist/SHA256SUMS.txt", [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
+          Get-Content "dist/SHA256SUMS.txt"
+
       - name: List release assets
         shell: pwsh
         run: Get-ChildItem dist | Select-Object Name, Length
@@ -82,6 +99,7 @@ jobs:
             dist/GhostFM-${{ github.ref_name }}-windows-x64-portable.zip
             target/release/ghostfm.exe
             target/release/ghostfm-cli.exe
+            dist/SHA256SUMS.txt
           body: |
             **GhostFM ${{ github.ref_name }}** — lightweight Windows music controller for Valorant and CS2, written in Rust.
 
@@ -92,6 +110,7 @@ jobs:
             | `GhostFM-${{ github.ref_name }}-windows-x64-portable.zip` | Portable version: extract and run `ghostfm.exe` |
             | `ghostfm.exe` | Raw executable used by **GhostFM auto-update** and for manual replacement |
             | `ghostfm-cli.exe` | Console companion (`--install-cs2`, `--self-test`, `--gsmtc-test`, `--hud-watch`) |
+            | `SHA256SUMS.txt` | SHA-256 checksums of all release files (verified by Rustyard and other package managers) |
 
             Windows 10/11 x64. No runtime needed. The app checks GitHub Releases for updates and can install them itself (portable and installed versions both).
 
