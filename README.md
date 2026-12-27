@@ -13,6 +13,7 @@
   <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-f74c00?style=for-the-badge&logo=rust&logoColor=white">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-a855f7?style=for-the-badge">
   <img alt="Release" src="https://img.shields.io/github/v/release/Walkoud/GhostFM?style=for-the-badge&color=22d3ee">
+  <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Walkoud/GhostFM/ci.yml?style=for-the-badge&label=CI">
 </p>
 
 GhostFM is a small, open-source Windows desktop app **coded in Rust**. It **pauses your music** (Spotify, YouTube in Chrome, Edge, Firefox, Apple Music, BitChord, etc.) when a round starts in **Valorant** or **Counter-Strike 2**, and **resumes the exact same session when you die**.
@@ -165,6 +166,17 @@ cargo build --release
 Release binaries: `target\release\ghostfm.exe` (GUI) and `target\release\ghostfm-cli.exe` (console).
 
 Covered by the 111 tests: engine (all scenarios), CS2 parser/detector, CS2 config detection and install (including legacy config cleanup), Valorant HUD -> events mapping, HUD state machine (20 real reference frames), GSMTC controller (readable names), capture/HDR tonemap, UI and log translations (including a source scan for missing keys).
+
+### Releases (GitHub Actions)
+
+Every push on `main` runs the **CI** workflow (`.github/workflows/ci.yml`: tests + release build on `windows-latest`).
+
+Releases are fully automated by the **Release** workflow (`.github/workflows/release.yml`): pushing a version tag runs the tests, builds the release binaries, packages `GhostFM-<tag>-windows-x64.zip` and publishes the GitHub release with that archive.
+
+```
+git tag -a v0.1.0 -m "GhostFM v0.1.0"
+git push origin v0.1.0
+```
 
 ---
 
