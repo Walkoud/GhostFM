@@ -381,19 +381,28 @@ pub fn spawn_cs2_adapter(
     stop: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
-        let server = match Server::http(("127.0.0.1", port)) {
-            Ok(server) => server,
-            Err(error) => {
-                let message = format!("Impossible d'ecouter sur 127.0.0.1:{port} : {error}");
-                shared.set_cs2(AdapterView::error(
-                    crate::i18n::tr("cs2_error_h"),
-                    crate::i18n::tr_args(
-                        "cs2_error_d",
-                        &[("port", &port.to_string()), ("error", &error.to_string())],
-                    ),
-                ));
-                shared.log("CS2", LogLevel::Error, message);
-                return;
+        // Apres un redemarrage (notamment une mise a jour automatique), le
+        // port peut rester occupe quelques instants par l'ancien processus :
+        // on reessaie pendant 10 s avant d'afficher une erreur definitive.
+        let bind_deadline = Instant::now() + Duration::from_secs(10);
+        let server = loop {
+            match Server::http(("127.0.0.1", port)) {
+                Ok(server) => break server,
+                Err(error) => {
+                    if Instant::now() >= bind_deadline || stop.load(Ordering::Relaxed) {
+                        let message = format!("Impossible d'ecouter sur 127.0.0.1:{port} : {error}");
+                        shared.set_cs2(AdapterView::error(
+                            crate::i18n::tr("cs2_error_h"),
+                            crate::i18n::tr_args(
+                                "cs2_error_d",
+                                &[("port", &port.to_string()), ("error", &error.to_string())],
+                            ),
+                        ));
+                        shared.log("CS2", LogLevel::Error, message);
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(250));
+                }
             }
         };
 

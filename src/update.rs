@@ -215,7 +215,9 @@ pub fn run_apply_update(pid: u32, target: &Path) -> i32 {
         return 1;
     }
 
-    // 3) Redemarrer GhostFM dans sa nouvelle version.
+    // 3) Redemarrer GhostFM dans sa nouvelle version. Petite pause pour laisser
+    //    Windows liberer les sockets de l'ancien processus (port GSI CS2).
+    std::thread::sleep(Duration::from_millis(900));
     let _ = Command::new(target).spawn();
     let _ = pid;
     // 4) L'ancien exe ne peut etre supprime qu'une fois le nouveau bien lance ;
