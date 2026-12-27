@@ -356,7 +356,11 @@ impl HudDetector {
         let cf = canonicalize(frame);
         let f = &*cf;
 
-        !self.has_spectator_banner(f) && !self.has_killed_by_panel(f) && self.has_hp_digits(f)
+        // Seuls le panneau "elimine par" et la carte spectateur prouvent la
+        // mort. L'absence des chiffres de PV ne suffit pas : une vue d'abilite
+        // (drone Sova, camera Cypher) ou un HUD masque un instant ne doit pas
+        // relancer la musique en plein round.
+        !self.has_spectator_banner(f) && !self.has_killed_by_panel(f)
     }
 
     /// Signaux internes du detecteur, pour diagnostiquer un etat inattendu
@@ -631,42 +635,53 @@ impl HudDetector {
     }
 
     fn has_spectator_banner(&self, f: &Frame) -> bool {
-        // "< [mouse] > SWITCH PLAYER" bar strictly inside default spectator_banner.
-        // Threshold at 220 preserves crisp glyph transitions even over bright beige walls or sky.
+        // Carte spectateur en bas a gauche : nom de l'agent au-dessus, puis
+        // "< [mouse] > SWITCH PLAYER". Les deux lignes doivent ressembler a du
+        // texte blanc net pour qu'un decor clair ou charge ne suffise pas a
+        // simuler la carte. Seuil 220 : les glyphes restent nets sur fond clair.
         let roi = norm_to_px(self.boxes.spectator_banner, f.width, f.height);
         let x1 = 118usize.max(roi.x1);
         let x2 = 276usize.min(roi.x2);
-        let y1 = 850usize.max(roi.y1);
-        let y2 = 876usize.min(roi.y2);
-        if x2 <= x1 + 1 || y2 <= y1 {
+        if x2 <= x1 + 1 {
             return false;
         }
 
-        let mut white_count = 0usize;
-        let mut total = 0usize;
-        let mut transitions = 0usize;
+        let text_row = |y1: usize, y2: usize| -> bool {
+            let y1 = y1.max(roi.y1);
+            let y2 = y2.min(roi.y2);
+            if y2 <= y1 {
+                return false;
+            }
+            let mut white_count = 0usize;
+            let mut total = 0usize;
+            let mut transitions = 0usize;
 
-        for y in y1..y2 {
-            let mut prev_hi = bgra_luma(px_at(f, x1, y)) >= 220.0;
-            for x in x1..x2 {
-                let px = px_at(f, x, y);
-                let min_c = px[0].min(px[1]).min(px[2]);
-                if min_c >= 200 {
-                    white_count += 1;
-                }
-                total += 1;
+            for y in y1..y2 {
+                let mut prev_hi = bgra_luma(px_at(f, x1, y)) >= 220.0;
+                for x in x1..x2 {
+                    let px = px_at(f, x, y);
+                    let min_c = px[0].min(px[1]).min(px[2]);
+                    if min_c >= 200 {
+                        white_count += 1;
+                    }
+                    total += 1;
 
-                if x > x1 {
-                    let hi = bgra_luma(px) >= 220.0;
-                    if hi != prev_hi {
-                        transitions += 1;
-                        prev_hi = hi;
+                    if x > x1 {
+                        let hi = bgra_luma(px) >= 220.0;
+                        if hi != prev_hi {
+                            transitions += 1;
+                            prev_hi = hi;
+                        }
                     }
                 }
             }
-        }
 
-        total > 0 && (white_count as f32) / (total as f32) >= 0.03 && transitions >= 180
+            total > 0
+                && (white_count as f32) / (total as f32) >= 0.02
+                && transitions >= 60
+        };
+
+        text_row(828, 848) && text_row(850, 876)
     }
 
     fn has_killed_by_panel(&self, f: &Frame) -> bool {
@@ -715,7 +730,10 @@ impl HudDetector {
                 }
                 (Some(start), false) => {
                     let run_h = run_end - start + 1;
-                    if (12..=45).contains(&run_h) && has_dark_card_below(f, run_end) {
+                    if (12..=45).contains(&run_h)
+                        && has_dark_card_below(f, run_end)
+                        && has_dark_card_above(f, start)
+                    {
                         return true;
                     }
                     run_start = None;
@@ -845,6 +863,29 @@ impl HudDetector {
 
         Some((best_digit as u32, best_score))
     }
+}
+
+fn has_dark_card_above(f: &Frame, y_start: usize) -> bool {
+    // L'en-tete "ELIMINE PAR" est sur une carte sombre translucide juste
+    // au-dessus de la barre cramoisie du pseudo du tueur. Verifier aussi cette
+    // zone evite qu'un objet rouge du decor pose sur un sol sombre soit pris
+    // pour le rapport de combat.
+    let cx1 = 1535usize.min(f.width as usize);
+    let cx2 = 1875usize.min(f.width as usize);
+    let cy2 = y_start.saturating_sub(6);
+    let cy1 = y_start.saturating_sub(50);
+    if cx2 <= cx1 || cy2 <= cy1 {
+        return false;
+    }
+    let mut sum = 0.0f32;
+    let mut cnt = 0usize;
+    for y in (cy1..cy2).step_by(2) {
+        for x in (cx1..cx2).step_by(4) {
+            sum += bgra_luma(px_at(f, x, y));
+            cnt += 1;
+        }
+    }
+    cnt > 0 && (sum / (cnt as f32)) <= 105.0
 }
 
 fn has_dark_card_below(f: &Frame, y_end: usize) -> bool {
