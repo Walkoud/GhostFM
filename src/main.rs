@@ -17,6 +17,24 @@ use ghostfm::state::{Settings, SharedState, APP_NAME};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
+    // Mode auto-update : execute par le nouvel executable telecharge. Il attend
+    // la fin de l'ancien GhostFM, prend sa place puis redemarre l'application.
+    if let Some(pos) = args.iter().position(|a| a == "--apply-update") {
+        let pid = args
+            .get(pos + 1)
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(0);
+        let target = args.get(pos + 2).map(std::path::PathBuf::from);
+        let code = match target {
+            Some(target) => ghostfm::update::run_apply_update(pid, &target),
+            None => 2,
+        };
+        std::process::exit(code);
+    }
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("{} {}", APP_NAME, ghostfm::update::CURRENT_VERSION);
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--self-test") {
         std::process::exit(if diagnostics::run_self_test() { 0 } else { 1 });
     }
@@ -36,8 +54,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("{APP_NAME}");
+        println!("{APP_NAME} {}", ghostfm::update::CURRENT_VERSION);
         println!("  ghostfm.exe       lance l'interface graphique");
+        println!("  ghostfm.exe --version   affiche la version");
         println!("  En console, utilise ghostfm-cli.exe (--self-test, --gsmtc-test, --install-cs2).");
         return Ok(());
     }
@@ -74,6 +93,7 @@ fn run_gui() -> Result<(), Box<dyn Error>> {
     let ui_tx = tx.clone();
     let ui_val = Arc::clone(&val_enabled);
     let ui_cs2 = Arc::clone(&cs2_enabled);
+    let auto_update_check = settings.auto_update_check;
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
@@ -98,6 +118,7 @@ fn run_gui() -> Result<(), Box<dyn Error>> {
                 ui_val,
                 ui_cs2,
                 CS2_GSI_PORT,
+                auto_update_check,
             )))
         }),
     );

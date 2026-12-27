@@ -81,6 +81,13 @@ pub struct Settings {
     /// compatibilite avec les anciens settings.json sans ce champ.
     #[serde(default)]
     pub language: crate::i18n::Lang,
+    /// Verification automatique des mises a jour au demarrage.
+    #[serde(default = "default_true")]
+    pub auto_update_check: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -90,6 +97,7 @@ impl Default for Settings {
             valorant_enabled: true,
             cs2_enabled: true,
             language: crate::i18n::Lang::En,
+            auto_update_check: true,
         }
     }
 }
@@ -170,6 +178,7 @@ pub struct SharedState {
     inner: Mutex<UiState>,
     log_file: PathBuf,
     notifier: Mutex<Option<Notifier>>,
+    auto_update_check: std::sync::atomic::AtomicBool,
 }
 
 impl SharedState {
@@ -196,7 +205,16 @@ impl SharedState {
             inner: Mutex::new(state),
             log_file: log_path(),
             notifier: Mutex::new(None),
+            auto_update_check: std::sync::atomic::AtomicBool::new(initial.auto_update_check),
         }
+    }
+
+    pub fn auto_update_check(&self) -> bool {
+        self.auto_update_check.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn set_auto_update_check(&self, enabled: bool) {
+        self.auto_update_check.store(enabled, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Enregistre la fonction de reveil de la GUI (appelee a chaque mise a jour).

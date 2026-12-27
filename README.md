@@ -27,6 +27,7 @@ No game log reading, no injection, no memory access, no account required.
 ## Why GhostFM
 
 - **Written in Rust** — one small native executable, no Electron, no runtime to install.
+- **Installer, portable build and auto-update** — install it like a normal Windows app or just extract the zip. GhostFM checks GitHub Releases at startup and can update itself in one click (portable and installed versions both), then restarts.
 - **Zero overhead at rest** — the window only redraws when something changes. Measured **0% GPU and 0% CPU when idle**.
 - **Local only** — listens on `127.0.0.1`, never talks to an external server, never touches the game process.
 - **7 languages** — English (default), French, German, Spanish, Turkish, Simplified Chinese and Russian, including the live log.
@@ -63,7 +64,8 @@ Important rules:
 
 - **Main screen**: big live status (waiting / round in progress / music paused / dead), **Automation** switch, separate **Valorant** and **Counter-Strike 2** cards, **GitHub** button, language selector.
 - **Custom title bar**: GhostFM logo, neon minimize / maximize / close buttons, draggable and resizable window, double-click to maximize.
-- **Advanced options**: technical notes, test buttons (start a round, death, resume all), CS2 config install / copy, recent log, link to the repository.
+- **Advanced options**: technical notes, test buttons (start a round, death, resume all), CS2 config install / copy, **Updates** card (installed version, check / update now, automatic check toggle), recent log, link to the repository.
+- **Auto-update**: when a newer GitHub release exists, the main screen shows an **Update available: vX.Y.Z** button. One click downloads the new `ghostfm.exe`, waits for the music to be resumed, replaces the executable and restarts GhostFM — works for both the installer and the portable version.
 - **Languages**: English by default; French, German, Spanish, Turkish, Simplified Chinese and Russian from the selector. Your choice is saved in `settings.json` and applies to the whole UI, the Valorant / CS2 cards (updated instantly) and the **log** (UI + `app.log`).
 - **Log**: recent events, also written to `%APPDATA%\GhostFM\app.log`. Settings live in `%APPDATA%\GhostFM\settings.json`. On first launch, GhostFM picks up the settings from the old `AutoMediaPause` folder if it exists.
 
@@ -73,10 +75,24 @@ Repository: [github.com/Walkoud/GhostFM](https://github.com/Walkoud/GhostFM).
 
 ## Download & quick start
 
-1. Download the latest `GhostFM-v0.1.0-windows-x64.zip` from the [Releases page](https://github.com/Walkoud/GhostFM/releases) and extract it.
-2. Run `ghostfm.exe`.
-3. Play some music in Spotify, a browser, etc.
-4. Launch Valorant or CS2. That's it.
+Grab the latest files from the [Releases page](https://github.com/Walkoud/GhostFM/releases):
+
+| File | What it is |
+| --- | --- |
+| `GhostFM-vX.Y.Z-windows-x64-setup.exe` | **Windows installer** (recommended): Start Menu shortcut, uninstaller, per-user install in `%LOCALAPPDATA%\Programs\GhostFM`, no admin rights needed. |
+| `GhostFM-vX.Y.Z-windows-x64-portable.zip` | **Portable version**: extract anywhere and run `ghostfm.exe`, nothing is written outside `%APPDATA%\GhostFM`. |
+| `ghostfm.exe` / `ghostfm-cli.exe` | Raw executables, used by auto-update (and for manual replacement). |
+
+1. Run the installer (or extract the portable zip and run `ghostfm.exe`).
+2. Play some music in Spotify, a browser, etc.
+3. Launch Valorant or CS2. That's it.
+
+### Auto-update
+
+GhostFM checks the latest GitHub release at startup (can be turned off in **Advanced options → Updates**). When a new version is out:
+
+- the main screen shows an **Update available: vX.Y.Z** button (and the Updates card in Advanced options shows the details);
+- clicking it downloads the new `ghostfm.exe` from the release, closes GhostFM cleanly (paused music is resumed), swaps the executable and restarts the new version automatically — no reinstall needed, portable or installed.
 
 ### CS2: install the Game State Integration config
 
@@ -128,7 +144,9 @@ Everything is written in Rust, split into a library and two binaries:
 - `src/valorant_hud/`: vendored HUD detection code (MIT) from `secondjb/valorant-hushed` (DXGI capture, image analysis, Riot lockfile gate, HUD state machine).
 - `src/state.rs`: shared state between UI and threads, settings, log, on-demand UI wake-up.
 - `src/i18n.rs`: translations for the UI, adapter texts and log lines (7 languages).
-- `src/app.rs`: eframe / egui interface (neon theme inspired by the logo, custom title bar, on-demand rendering).
+- `src/update.rs`: GitHub Releases update check, download and self-replacement (`--apply-update` mode).
+- `src/app.rs`: eframe / egui interface (neon theme inspired by the logo, custom title bar, on-demand rendering, update button / card).
+- `packaging/ghostfm.iss`: Inno Setup script used by the Release workflow to build the Windows installer.
 - `src/main.rs` → `ghostfm.exe` (GUI) and `src/bin/ghostfm-cli.rs` → `ghostfm-cli.exe` (console tools).
 
 ### Adding another game
@@ -145,6 +163,8 @@ Everything is written in Rust, split into a library and two binaries:
 
 ```
 ghostfm.exe                              # graphical interface
+ghostfm.exe --version                    # prints the version
+ghostfm-cli.exe --version                # prints the version
 ghostfm-cli.exe --install-cs2            # installs the CS2 GSI config
 ghostfm-cli.exe --self-test              # checks HUD templates, DXGI capture, CS2 GSI server -> engine
 ghostfm-cli.exe --gsmtc-test             # really pauses/resumes a Windows media session (restores its state)
@@ -165,17 +185,21 @@ cargo build --release
 
 Release binaries: `target\release\ghostfm.exe` (GUI) and `target\release\ghostfm-cli.exe` (console).
 
-Covered by the 111 tests: engine (all scenarios), CS2 parser/detector, CS2 config detection and install (including legacy config cleanup), Valorant HUD -> events mapping, HUD state machine (20 real reference frames), GSMTC controller (readable names), capture/HDR tonemap, UI and log translations (including a source scan for missing keys).
+Covered by the 113 tests: engine (all scenarios), CS2 parser/detector, CS2 config detection and install (including legacy config cleanup), Valorant HUD -> events mapping, HUD state machine (20 real reference frames), GSMTC controller (readable names), capture/HDR tonemap, UI and log translations (including a source scan for missing keys), update version comparison.
 
 ### Releases (GitHub Actions)
 
 Every push on `main` runs the **CI** workflow (`.github/workflows/ci.yml`: tests + release build on `windows-latest`).
 
-Releases are fully automated by the **Release** workflow (`.github/workflows/release.yml`): pushing a version tag runs the tests, builds the release binaries, packages `GhostFM-<tag>-windows-x64.zip` and publishes the GitHub release with that archive.
+Releases are fully automated by the **Release** workflow (`.github/workflows/release.yml`): pushing a version tag (which must match the version in `Cargo.toml`) runs the tests, builds the release binaries, packages the **portable zip**, builds the **Windows installer** with Inno Setup (`packaging/ghostfm.iss`), and publishes the GitHub release with:
+
+- `GhostFM-<tag>-windows-x64-setup.exe` (installer)
+- `GhostFM-<tag>-windows-x64-portable.zip` (portable)
+- `ghostfm.exe` and `ghostfm-cli.exe` (raw binaries, used by auto-update)
 
 ```
-git tag -a v0.1.0 -m "GhostFM v0.1.0"
-git push origin v0.1.0
+git tag -a v0.2.0 -m "GhostFM v0.2.0"
+git push origin v0.2.0
 ```
 
 ---

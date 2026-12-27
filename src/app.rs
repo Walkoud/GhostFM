@@ -7,7 +7,7 @@
 //! au moteur.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,7 @@ use crate::core::worker::EngineCommand;
 use crate::games::cs2::{gsi_config_text, install_cs2_config};
 use crate::i18n::{self, Lang};
 use crate::state::{AdapterView, EngineSnapshot, SharedState, StatusLevel};
+use crate::update::{self, UpdateInfo};
 
 // ---------------------------------------------------------------------------
 // Palette (reprise du logo : fond nuit, cyan electrique, violet, magenta)
@@ -66,6 +67,46 @@ struct InstallFeedback {
     text: String,
 }
 
+enum UpdateMsg {
+    Checked(Result<Option<UpdateInfo>, String>),
+    Downloaded(Result<(), String>),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum UpdateKind {
+    Idle,
+    Checking,
+    UpToDate,
+    Available,
+    Downloading,
+    Restarting,
+    Failed(String),
+}
+
+/// Etat de l'auto-update (verification GitHub Releases + installation).
+struct Updater {
+    kind: UpdateKind,
+    info: Option<UpdateInfo>,
+    rx: Option<Receiver<UpdateMsg>>,
+    /// Verification automatique au demarrage.
+    auto: bool,
+}
+
+impl Updater {
+    fn new(auto: bool) -> Self {
+        Self {
+            kind: UpdateKind::Idle,
+            info: None,
+            rx: None,
+            auto,
+        }
+    }
+
+    fn busy(&self) -> bool {
+        matches!(self.kind, UpdateKind::Checking | UpdateKind::Downloading | UpdateKind::Restarting)
+    }
+}
+
 pub struct GhostFmApp {
     shared: Arc<SharedState>,
     tx: Sender<EngineCommand>,
@@ -82,6 +123,7 @@ pub struct GhostFmApp {
     page_anim: f32,
     last_advanced: bool,
     logo: Option<egui::TextureHandle>,
+    updater: Updater,
 }
 
 impl GhostFmApp {
@@ -92,6 +134,7 @@ impl GhostFmApp {
         val_enabled: Arc<AtomicBool>,
         cs2_enabled: Arc<AtomicBool>,
         cs2_port: u16,
+        auto_update_check: bool,
     ) -> Self {
         configure_style(&cc.egui_ctx);
         let logo = load_logo_texture(&cc.egui_ctx);
@@ -99,7 +142,8 @@ impl GhostFmApp {
         // l'etat change ou quand l'utilisateur interagit, jamais en continu.
         let ctx = cc.egui_ctx.clone();
         shared.set_notifier(Arc::new(move || ctx.request_repaint()));
-        Self {
+        let updater = Updater::new(auto_update_check);
+        let mut app = Self {
             shared,
             tx,
             val_enabled,
@@ -112,6 +156,218 @@ impl GhostFmApp {
             page_anim: 1.0,
             last_advanced: false,
             logo,
+            updater,
+        };
+        if auto_update_check {
+            app.start_update_check(&cc.egui_ctx);
+        }
+        app
+    }
+
+    // -----------------------------------------------------------------------
+    // Auto-update (GitHub Releases)
+    // -----------------------------------------------------------------------
+    fn start_update_check(&mut self, ctx: &egui::Context) {
+        if self.updater.busy() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.updater.rx = Some(rx);
+        self.updater.kind = UpdateKind::Checking;
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = update::check_for_update();
+            let _ = tx.send(UpdateMsg::Checked(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_update_download(&mut self, ctx: &egui::Context, info: UpdateInfo) {
+        if self.updater.busy() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.updater.rx = Some(rx);
+        self.updater.info = Some(info.clone());
+        self.updater.kind = UpdateKind::Downloading;
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = update::download_update(&info)
+                .and_then(|path| update::apply_update_and_restart(&path));
+            let _ = tx.send(UpdateMsg::Downloaded(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn poll_updater(&mut self) {
+        let Some(rx) = &self.updater.rx else { return };
+        loop {
+            match rx.try_recv() {
+                Ok(UpdateMsg::Checked(Ok(Some(info)))) => {
+                    self.updater.info = Some(info);
+                    self.updater.kind = UpdateKind::Available;
+                    self.updater.rx = None;
+                    if let Some(info) = &self.updater.info {
+                        let version = info.version.clone();
+                        let text = i18n::tr_args("update_log_available", &[("version", &version)]);
+                        self.shared.log("Update", LogLevel::Info, text);
+                    }
+                    break;
+                }
+                Ok(UpdateMsg::Checked(Ok(None))) => {
+                    self.updater.info = None;
+                    self.updater.kind = UpdateKind::UpToDate;
+                    self.updater.rx = None;
+                    break;
+                }
+                Ok(UpdateMsg::Checked(Err(error))) => {
+                    self.updater.kind = UpdateKind::Failed(error);
+                    self.updater.rx = None;
+                    break;
+                }
+                Ok(UpdateMsg::Downloaded(Ok(()))) => {
+                    self.updater.kind = UpdateKind::Restarting;
+                    self.updater.rx = None;
+                    break;
+                }
+                Ok(UpdateMsg::Downloaded(Err(error))) => {
+                    self.updater.kind = UpdateKind::Failed(error);
+                    self.updater.rx = None;
+                    break;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    if self.updater.busy() {
+                        self.updater.kind = UpdateKind::Failed("update thread stopped".to_string());
+                    }
+                    self.updater.rx = None;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Carte "Updates" des options avancees.
+    fn updates_card(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        let ctx = ui.ctx().clone();
+        let version = update::CURRENT_VERSION;
+        let kind = self.updater.kind.clone();
+        let has_update = self.updater.info.is_some();
+        let mut check_clicked = false;
+        let mut update_clicked = false;
+        let mut release_link = false;
+        card_frame(CYAN, 0.30).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(i18n::t(lang, "update_title")).size(17.0).strong().color(TEXT));
+                ui.label(
+                    RichText::new(i18n::tr_args("update_version", &[("version", &format!("v{version}"))]))
+                        .size(12.0)
+                        .color(FAINT),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let mut auto = self.updater.auto;
+                    if ghost_toggle(ui, "auto_update_toggle", &mut auto, CYAN) {
+                        self.updater.auto = auto;
+                        let _ = self.tx.send(EngineCommand::SetAutoUpdate(auto));
+                        if auto {
+                            check_clicked = true;
+                        }
+                    }
+                    ui.add_space(2.0);
+                    ui.label(RichText::new(i18n::t(lang, "update_auto")).size(12.5).color(MUTED));
+                });
+            });
+            let (status_text, status_color) = match &kind {
+                UpdateKind::Idle => (String::new(), FAINT),
+                UpdateKind::Checking => (i18n::t(lang, "update_checking").to_string(), CYAN),
+                UpdateKind::UpToDate => (i18n::t(lang, "update_uptodate").to_string(), GREEN),
+                UpdateKind::Available => (
+                    i18n::tr_args(
+                        "update_available",
+                        &[("version", &self.updater.info.as_ref().map(|i| i.version.clone()).unwrap_or_default())],
+                    ),
+                    AMBER,
+                ),
+                UpdateKind::Downloading => (i18n::t(lang, "update_downloading").to_string(), CYAN),
+                UpdateKind::Restarting => (i18n::t(lang, "update_restarting").to_string(), GREEN),
+                UpdateKind::Failed(error) => (i18n::tr_args("update_failed", &[("error", error)]), RED),
+            };
+            if !status_text.is_empty() {
+                ui.label(RichText::new(status_text).size(13.0).color(status_color));
+            }
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                let can_check = !self.updater.busy();
+                if ghost_button(ui, i18n::t(lang, "update_check"), Btn::Secondary, can_check).clicked() {
+                    check_clicked = true;
+                }
+                let can_update = !self.updater.busy() && has_update;
+                if ghost_button(ui, i18n::t(lang, "update_now"), Btn::Primary, can_update).clicked() {
+                    update_clicked = true;
+                }
+                if has_update
+                    && ui
+                        .link(RichText::new(i18n::t(lang, "update_release_page")).size(12.5).color(CYAN))
+                        .clicked()
+                {
+                    release_link = true;
+                }
+            });
+        });
+        if release_link {
+            if let Some(info) = &self.updater.info {
+                ctx.open_url(egui::OpenUrl::new_tab(&info.html_url));
+            } else {
+                ctx.open_url(egui::OpenUrl::new_tab(crate::state::REPO_URL));
+            }
+        }
+        if check_clicked {
+            self.start_update_check(&ctx);
+        }
+        if update_clicked {
+            if let Some(info) = self.updater.info.clone() {
+                self.start_update_download(&ctx, info);
+            }
+        }
+    }
+
+    /// Petit bouton de mise a jour dans la rangee du bas de l'ecran simple.
+    fn update_button(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let lang = self.lang;
+        let kind = self.updater.kind.clone();
+        let version = self
+            .updater
+            .info
+            .as_ref()
+            .map(|i| i.version.clone())
+            .unwrap_or_default();
+        match kind {
+            UpdateKind::Available => {
+                let label = i18n::tr_args("update_available", &[("version", &version)]);
+                if ghost_button(ui, &label, Btn::Success, true).clicked() {
+                    if let Some(info) = self.updater.info.clone() {
+                        self.start_update_download(ctx, info);
+                    }
+                }
+            }
+            UpdateKind::Downloading => {
+                ui.label(
+                    RichText::new(i18n::t(lang, "update_downloading"))
+                        .size(12.5)
+                        .color(CYAN),
+                );
+            }
+            UpdateKind::Restarting => {
+                ui.label(
+                    RichText::new(i18n::t(lang, "update_restarting"))
+                        .size(12.5)
+                        .color(GREEN),
+                );
+            }
+            _ => {}
         }
     }
 
@@ -302,6 +558,9 @@ impl GhostFmApp {
                 ui.ctx()
                     .open_url(egui::OpenUrl::new_tab(crate::state::REPO_URL));
             }
+            let ctx = ui.ctx().clone();
+            ui.add_space(4.0);
+            self.update_button(ui, &ctx);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.language_selector(ui);
             });
@@ -338,6 +597,8 @@ impl GhostFmApp {
 
         self.test_card(ui, snap);
         ui.add_space(12.0);
+        self.updates_card(ui);
+        ui.add_space(12.0);
         self.log_card(ui, snap);
         ui.add_space(8.0);
         ui.label(
@@ -348,7 +609,14 @@ impl GhostFmApp {
             .size(11.0)
             .color(FAINT),
         );
-        let link = ui.link(RichText::new("github.com/Walkoud/GhostFM").size(11.5).color(CYAN));
+        let link = ui.link(
+            RichText::new(format!(
+                "github.com/Walkoud/GhostFM  ·  GhostFM v{}",
+                update::CURRENT_VERSION
+            ))
+            .size(11.5)
+            .color(CYAN),
+        );
         if link.clicked() {
             ui.ctx()
                 .open_url(egui::OpenUrl::new_tab(crate::state::REPO_URL));
@@ -576,15 +844,21 @@ fn cs2_advanced_controls(
 // ---------------------------------------------------------------------------
 impl eframe::App for GhostFmApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.poll_updater();
+        if matches!(self.updater.kind, UpdateKind::Restarting) {
+            // Le nouvel exe tourne deja en mode --apply-update : on ferme
+            // proprement (le moteur relance la musique), il prendra notre place.
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         let snap = self.shared.snapshot();
         let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.1);
         if self.last_advanced != self.show_advanced {
             self.last_advanced = self.show_advanced;
             self.page_anim = 0.0;
             // L'ecran simple tient sans defilement ; les options avancees
-            // (tests + journal) ont besoin de plus de hauteur.
+            // (tests, mises a jour, journal) ont besoin de plus de hauteur.
             let width = ui.ctx().content_rect().width().max(780.0);
-            let height = if self.show_advanced { 904.0 } else { 568.0 };
+            let height = if self.show_advanced { 1024.0 } else { 568.0 };
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(width, height)));
         }

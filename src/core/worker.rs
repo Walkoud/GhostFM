@@ -19,6 +19,7 @@ pub enum EngineCommand {
     SimulateDeath,
     ForceResume,
     SetLanguage(crate::i18n::Lang),
+    SetAutoUpdate(bool),
     Shutdown,
 }
 
@@ -34,6 +35,7 @@ fn save_settings(shared: &SharedState, snapshot: &EngineSnapshot) {
         valorant_enabled: snapshot.valorant_enabled,
         cs2_enabled: snapshot.cs2_enabled,
         language: crate::i18n::current(),
+        auto_update_check: shared.auto_update_check(),
     };
     if let Err(error) = settings.save() {
         shared.log("Config", LogLevel::Warning, format!("Parametres non sauvegardes : {error}"));
@@ -112,6 +114,11 @@ pub fn spawn_engine_worker(
                     save_settings(&shared, &snapshot);
                     // Republie la "derniere action" dans la nouvelle langue.
                     shared.set_engine(snapshot);
+                }
+                EngineCommand::SetAutoUpdate(enabled) => {
+                    shared.set_auto_update_check(enabled);
+                    let snapshot = engine.snapshot();
+                    save_settings(&shared, &snapshot);
                 }
             }
         }

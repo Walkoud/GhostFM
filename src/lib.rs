@@ -12,6 +12,7 @@ pub mod games;
 pub mod i18n;
 pub mod media;
 pub mod state;
+pub mod update;
 pub mod valorant_hud;
 
 // Le code HUD vendorise (MIT, secondjb/valorant-hushed) importe `crate::config`,

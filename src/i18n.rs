@@ -777,6 +777,74 @@ static TABLE: &[(&str, [&str; 7])] = &[
     ("cs2_phase_unknown", [
         "unknown phase", "phase inconnue", "unbekannte Phase", "fase desconocida", "bilinmeyen aşama", "未知阶段", "неизвестная фаза",
     ]),
+    ("update_title", [
+        "Updates", "Mises à jour", "Updates", "Actualizaciones", "Güncellemeler", "更新", "Обновления",
+    ]),
+    ("update_version", [
+        "Installed version: {version}",
+        "Version installée : {version}",
+        "Installierte Version: {version}",
+        "Versión instalada: {version}",
+        "Kurulu sürüm: {version}",
+        "已安装版本：{version}",
+        "Установленная версия: {version}",
+    ]),
+    ("update_check", [
+        "Check for updates", "Rechercher des mises à jour", "Nach Updates suchen", "Buscar actualizaciones",
+        "Güncellemeleri denetle", "检查更新", "Проверить обновления",
+    ]),
+    ("update_checking", [
+        "Checking for updates...", "Recherche de mises à jour...", "Suche nach Updates...", "Buscando actualizaciones...",
+        "Güncellemeler denetleniyor...", "正在检查更新...", "Проверка обновлений...",
+    ]),
+    ("update_uptodate", [
+        "You're up to date.", "Vous êtes à jour.", "Du bist auf dem neuesten Stand.", "Estás al día.",
+        "Güncelsin.", "已是最新版本。", "У вас последняя версия.",
+    ]),
+    ("update_available", [
+        "Update available: v{version}", "Mise à jour disponible : v{version}", "Update verfügbar: v{version}",
+        "Actualización disponible: v{version}", "Güncelleme mevcut: v{version}", "有可用更新：v{version}",
+        "Доступно обновление: v{version}",
+    ]),
+    ("update_now", [
+        "Update now", "Mettre à jour", "Jetzt aktualisieren", "Actualizar ahora", "Şimdi güncelle", "立即更新", "Обновить",
+    ]),
+    ("update_downloading", [
+        "Downloading update...", "Téléchargement de la mise à jour...", "Update wird heruntergeladen...",
+        "Descargando actualización...", "Güncelleme indiriliyor...", "正在下载更新...", "Загрузка обновления...",
+    ]),
+    ("update_failed", [
+        "Update failed: {error}", "Échec de la mise à jour : {error}", "Update fehlgeschlagen: {error}",
+        "Error al actualizar: {error}", "Güncelleme başarısız: {error}", "更新失败：{error}", "Ошибка обновления: {error}",
+    ]),
+    ("update_auto", [
+        "Check for updates automatically", "Rechercher les mises à jour automatiquement",
+        "Automatisch nach Updates suchen", "Buscar actualizaciones automáticamente",
+        "Güncellemeleri otomatik denetle", "自动检查更新", "Проверять обновления автоматически",
+    ]),
+    ("update_banner", [
+        "GhostFM v{version} is out. It installs itself and restarts — your music won't even notice.",
+        "GhostFM v{version} est sorti. Il s'installe tout seul et redémarre — ta musique ne remarquera rien.",
+        "GhostFM v{version} ist da. Es installiert sich selbst und startet neu — deine Musik merkt nichts davon.",
+        "Ha salido GhostFM v{version}. Se instala solo y se reinicia; tu música ni se enterará.",
+        "GhostFM v{version} çıktı. Kendini kurup yeniden başlatır — müziğin farkına bile varmaz.",
+        "GhostFM v{version} 已发布。它会自动安装并重启——你的音乐甚至不会察觉。",
+        "Вышла GhostFM v{version}. Она сама установится и перезапустится — музыка даже не заметит.",
+    ]),
+    ("update_restarting", [
+        "Update ready. GhostFM restarts now...", "Mise à jour prête. GhostFM redémarre...",
+        "Update bereit. GhostFM startet jetzt neu...", "Actualización lista. GhostFM se reinicia...",
+        "Güncelleme hazır. GhostFM yeniden başlatılıyor...", "更新就绪，GhostFM 正在重启...",
+        "Обновление готово. GhostFM перезапускается...",
+    ]),
+    ("update_release_page", [
+        "Release page", "Page de la release", "Release-Seite", "Página de la release", "Sürüm sayfası", "发布页面", "Страница релиза",
+    ]),
+    ("update_log_available", [
+        "Update available: v{version}", "Mise à jour disponible : v{version}", "Update verfügbar: v{version}",
+        "Actualización disponible: v{version}", "Güncelleme mevcut: v{version}", "有可用更新：v{version}",
+        "Доступно обновление: v{version}",
+    ]),
     ("github_button", [
         "GitHub",
         "GitHub",

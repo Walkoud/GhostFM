@@ -6,7 +6,8 @@ use ghostfm::games::cs2::{install_cs2_config, CS2_GSI_PORT};
 use ghostfm::state::APP_NAME;
 
 fn print_help() {
-    println!("{APP_NAME} - command line tools");
+    println!("{APP_NAME} {} - command line tools", ghostfm::update::CURRENT_VERSION);
+    println!("  ghostfm-cli.exe --version      prints the installed version");
     println!("  ghostfm-cli.exe --self-test    checks HUD templates, DXGI capture, CS2 GSI server -> engine");
     println!("  ghostfm-cli.exe --gsmtc-test   really pauses/resumes a Windows media session (restores its state)");
     println!("  ghostfm-cli.exe --install-cs2  installs the CS2 Game State Integration config");
@@ -22,6 +23,10 @@ fn main() {
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
         print_help();
+        return;
+    }
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("{APP_NAME} {}", ghostfm::update::CURRENT_VERSION);
         return;
     }
     if args.iter().any(|a| a == "--self-test") {
