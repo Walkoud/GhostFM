@@ -110,6 +110,8 @@ pub fn spawn_engine_worker(
                     crate::i18n::set_lang(lang);
                     let snapshot = engine.snapshot();
                     save_settings(&shared, &snapshot);
+                    // Republie la "derniere action" dans la nouvelle langue.
+                    shared.set_engine(snapshot);
                 }
             }
         }

@@ -183,12 +183,12 @@ impl SharedState {
         let state = UiState {
             engine,
             valorant: AdapterView::neutral(
-                "En attente de Valorant",
-                "Surveillance inactive tant que tu n'es pas en partie.",
+                crate::i18n::tr("val_wait_h"),
+                crate::i18n::tr("val_wait_d"),
             ),
             cs2: AdapterView::neutral(
-                format!("Serveur GSI pret sur 127.0.0.1:{cs2_port}"),
-                "En attente des donnees de Counter-Strike 2...",
+                crate::i18n::tr_args("cs2_ready_h", &[("port", &cs2_port.to_string())]),
+                crate::i18n::tr("cs2_ready_d"),
             ),
             logs: VecDeque::with_capacity(MAX_LOGS),
         };

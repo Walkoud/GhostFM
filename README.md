@@ -55,7 +55,7 @@ Règles importantes :
 - **Écran principal** : état en gros (en attente / round en cours / musique en pause / mort), interrupteur **Automatisation**, cartes **Valorant** et **Counter-Strike 2** activables séparément, bouton **GitHub** (ouvre le dépôt dans le navigateur), sélecteur de langue.
 - **Barre de titre maison** : logo GhostFM, boutons réduire / agrandir / fermer néon, fenêtre déplaçable et redimensionnable, double-clic pour agrandir.
 - **Options avancées** : notes techniques, boutons de test (démarrer un round, mort, tout reprendre), installation / copie de la config CS2, journal des derniers événements, lien vers le dépôt.
-- **Langues** : anglais par défaut, sélecteur dans l'interface pour français, allemand, espagnol, turc, chinois simplifié et russe. Le choix est sauvegardé dans `settings.json` et s'applique à toute l'interface, aux lignes d'état des jeux et au **journal** (interface + `app.log`).
+- **Langues** : anglais par défaut, sélecteur dans l'interface pour français, allemand, espagnol, turc, chinois simplifié et russe. Le choix est sauvegardé dans `settings.json` et s'applique à toute l'interface, aux cartes Valorant / CS2 (mise à jour immédiate au changement de langue) et au **journal** (interface + `app.log`).
 - **Léger** : l'interface se redessine uniquement quand l'état change ou quand tu interagis (aucune boucle d'animation) : **0 % de GPU et 0 % de CPU au repos**.
 - **Journal** : derniers événements, aussi écrits dans `%APPDATA%\GhostFM\app.log`. Les réglages sont dans `%APPDATA%\GhostFM\settings.json`. Au premier lancement, GhostFM récupère automatiquement les réglages de l'ancien dossier `AutoMediaPause` s'il existe.
 
@@ -153,7 +153,7 @@ cargo build --release
 
 Exécutables release : `target\release\ghostfm.exe` (GUI) et `target\release\ghostfm-cli.exe` (console).
 
-Tests couverts (108 tests) : moteur (tous les cas de figure), parseur/détecteur CS2, détection et installation de la config CS2 (avec nettoyage de l'ancienne config), mapping HUD Valorant -> événements, machine à états HUD (20 images de référence réelles), contrôleur GSMTC (noms lisibles), capture/tonemap HDR, traductions de l'interface et du journal.
+Tests couverts (111 tests) : moteur (tous les cas de figure), parseur/détecteur CS2, détection et installation de la config CS2 (avec nettoyage de l'ancienne config), mapping HUD Valorant -> événements, machine à états HUD (20 images de référence réelles), contrôleur GSMTC (noms lisibles), capture/tonemap HDR, traductions de l'interface et du journal.
 
 ---
 

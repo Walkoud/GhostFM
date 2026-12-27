@@ -252,6 +252,13 @@ fn cs2_disabled_view() -> AdapterView {
     AdapterView::neutral(crate::i18n::tr("cs2_disabled_h"), crate::i18n::tr("cs2_disabled_d"))
 }
 
+fn cs2_wait_view() -> AdapterView {
+    AdapterView::neutral(
+        crate::i18n::tr("cs2_wait_h"),
+        crate::i18n::tr_args("cs2_wait_d", &[("sec", &GSI_TIMEOUT.as_secs().to_string())]),
+    )
+}
+
 /// Boucle du serveur GSI. Separee de `spawn_cs2_adapter` pour les tests et le
 /// mode `--self-test`.
 pub fn serve_cs2(
@@ -267,6 +274,9 @@ pub fn serve_cs2(
     let mut last_error_log: Option<Instant> = None;
     let mut was_enabled = enabled.load(Ordering::Relaxed);
     let mut active_data = false;
+    // Dernier payload recu (pour re-traduire la carte CS2 si la langue change).
+    let mut last_payload: Option<GsiPayload> = None;
+    let mut lang_epoch = crate::i18n::epoch();
 
     while !stop.load(Ordering::Relaxed) {
         let now_enabled = enabled.load(Ordering::Relaxed);
@@ -274,11 +284,29 @@ pub fn serve_cs2(
             was_enabled = now_enabled;
             detector.reset();
             active_data = false;
+            last_payload = None;
             if now_enabled {
                 shared.set_cs2(cs2_ready_view(port));
             } else {
                 shared.set_cs2(cs2_disabled_view());
             }
+        }
+
+        // Changement de langue dans l'interface : on republie immediatement
+        // les textes de la carte CS2 dans la nouvelle langue.
+        let now_epoch = crate::i18n::epoch();
+        if now_epoch != lang_epoch {
+            lang_epoch = now_epoch;
+            let view = if !now_enabled {
+                cs2_disabled_view()
+            } else if active_data {
+                last_payload.as_ref().map(describe_payload).unwrap_or_else(|| cs2_ready_view(port))
+            } else if last_seen.is_some() {
+                cs2_wait_view()
+            } else {
+                cs2_ready_view(port)
+            };
+            shared.set_cs2(view);
         }
 
         match server.recv_timeout(Duration::from_millis(150)) {
@@ -307,8 +335,10 @@ pub fn serve_cs2(
                                 let _ = tx.send(EngineCommand::GameEvent(GameEvent::new(GameId::Cs2, kind)));
                             }
                             shared.set_cs2(describe_payload(&payload));
+                            last_payload = Some(payload);
                         } else {
                             detector.reset();
+                            last_payload = None;
                         }
                     }
                     Err(error) => {
@@ -333,16 +363,11 @@ pub fn serve_cs2(
             if active_data && seen.elapsed() > GSI_TIMEOUT {
                 active_data = false;
                 detector.reset();
+                last_payload = None;
                 if enabled.load(Ordering::Relaxed) {
                     let _ = tx.send(EngineCommand::GameEvent(GameEvent::new(GameId::Cs2, GameEventKind::GameInactive)));
                 }
-                shared.set_cs2(AdapterView::neutral(
-                    crate::i18n::tr("cs2_wait_h"),
-                    crate::i18n::tr_args(
-                        "cs2_wait_d",
-                        &[("sec", &GSI_TIMEOUT.as_secs().to_string())],
-                    ),
-                ));
+                shared.set_cs2(cs2_wait_view());
             }
         }
     }
@@ -684,5 +709,40 @@ mod tests {
         let text = gsi_config_text(45678);
         assert!(text.contains("http://127.0.0.1:45678/"));
         assert!(gsi_config_text(1).contains("\"heartbeat\""));
+    }
+
+    #[test]
+    fn cs2_card_texts_follow_the_selected_language() {
+        use crate::i18n::{epoch, set_lang, Lang};
+        let live = payload(json!({
+            "provider": {"appid": 730, "steamid": "1"},
+            "round": {"phase": "live"},
+            "map": {"name": "de_mirage", "phase": "live"},
+            "player": {"steamid": "1", "state": {"health": 100}}
+        }));
+
+        set_lang(Lang::En);
+        let before = epoch();
+        let en_ready = cs2_ready_view(32123);
+        let en_live = describe_payload(&live);
+        assert!(en_ready.headline.contains("GSI server ready"), "{}", en_ready.headline);
+        assert!(en_live.detail.contains("de_mirage"), "{}", en_live.detail);
+        assert!(en_live.detail.contains("music paused"), "{}", en_live.detail);
+
+        set_lang(Lang::Fr);
+        assert!(epoch() > before, "l'epoch doit changer avec la langue");
+        let fr_ready = cs2_ready_view(32123);
+        let fr_live = describe_payload(&live);
+        assert!(fr_ready.headline.contains("Serveur GSI"), "{}", fr_ready.headline);
+        assert!(fr_live.detail.contains("musique en pause"), "{}", fr_live.detail);
+
+        set_lang(Lang::De);
+        let de_ready = cs2_ready_view(32123);
+        let de_live = describe_payload(&live);
+        assert!(de_ready.headline.contains("GSI-Server bereit"), "{}", de_ready.headline);
+        assert!(de_live.detail.contains("Musik pausiert"), "{}", de_live.detail);
+        assert!(de_live.detail != fr_live.detail, "la carte CS2 doit changer avec la langue");
+
+        set_lang(Lang::En);
     }
 }

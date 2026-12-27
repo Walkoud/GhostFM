@@ -8,7 +8,7 @@
 //! par le selecteur de langue). `t(lang, key)` permet de forcer une langue
 //! (tests).
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -94,8 +94,21 @@ pub fn current() -> Lang {
     }
 }
 
+static EPOCH: AtomicU64 = AtomicU64::new(0);
+
 pub fn set_lang(lang: Lang) {
-    CURRENT.store(lang.index() as u8, Ordering::Relaxed);
+    let previous = CURRENT.swap(lang.index() as u8, Ordering::Relaxed);
+    if previous != lang.index() as u8 {
+        // Previent les adaptateurs (CS2, Valorant) qu'il faut re-traduire
+        // leurs textes deja publies.
+        EPOCH.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Compteur incremente a chaque changement de langue. Les adaptateurs le
+/// comparent pour republier leurs libelles dans la nouvelle langue.
+pub fn epoch() -> u64 {
+    EPOCH.load(Ordering::Relaxed)
 }
 
 /// Traduction dans la langue courante.
@@ -344,6 +357,15 @@ static TABLE: &[(&str, [&str; 7])] = &[
         "Ayar panoya kopyalandı.",
         "配置已复制到剪贴板。",
         "Настройка скопирована в буфер обмена.",
+    ]),
+    ("cs2_copied_installed_prefix", [
+        "Config installed:",
+        "Config installée :",
+        "Konfig installiert:",
+        "Config instalada:",
+        "Ayar kuruldu:",
+        "配置已安装：",
+        "Настройка установлена:",
     ]),
     ("cs2_restart_hint", [
         "Restart CS2 if it was already running so the game loads the config.",
@@ -1581,6 +1603,66 @@ mod tests {
     #[test]
     fn unknown_key_is_empty_not_panic() {
         assert_eq!(t(Lang::En, "cle_qui_nexiste_pas"), "");
+    }
+
+    #[test]
+    fn every_key_used_in_the_source_exists_in_the_table() {
+        fn keys_in(source: &str, out: &mut Vec<String>) {
+            for needle in ["tr(\"", "tr_args(\"", "t(lang, \"", "t(current(), \""] {
+                let mut rest = source;
+                while let Some(pos) = rest.find(needle) {
+                    // Ignorer les faux positifs du genre `set_text("`.
+                    let preceded_by_ident = rest[..pos]
+                        .chars()
+                        .next_back()
+                        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+                    let after = &rest[pos + needle.len()..];
+                    if !preceded_by_ident {
+                        if let Some(end) = after.find('"') {
+                            let key = &after[..end];
+                            if !key.is_empty()
+                                && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                            {
+                                out.push(key.to_string());
+                            }
+                        }
+                    }
+                    rest = after;
+                }
+            }
+        }
+        let sources = [
+            ("app.rs", include_str!("app.rs")),
+            ("games/cs2.rs", include_str!("games/cs2.rs")),
+            ("games/valorant.rs", include_str!("games/valorant.rs")),
+            ("diagnostics.rs", include_str!("diagnostics.rs")),
+        ];
+        let mut total = 0;
+        for (name, source) in sources {
+            let mut keys = Vec::new();
+            keys_in(source, &mut keys);
+            for key in keys {
+                total += 1;
+                assert!(
+                    !t(Lang::En, &key).is_empty(),
+                    "cle i18n utilisee dans {name} mais absente de la table : {key}"
+                );
+            }
+        }
+        assert!(total >= 40, "trop peu de cles scannees ({total})");
+    }
+
+    #[test]
+    fn language_epoch_changes_only_when_language_changes() {
+        set_lang(Lang::En);
+        let e0 = epoch();
+        set_lang(Lang::En);
+        assert_eq!(epoch(), e0, "meme langue : pas de changement d'epoch");
+        set_lang(Lang::Fr);
+        assert!(epoch() > e0);
+        let e1 = epoch();
+        set_lang(Lang::En);
+        assert!(epoch() > e1);
     }
 
     #[test]
